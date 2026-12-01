@@ -7,7 +7,7 @@ O projeto foi construído em duas fases:
 | Fase | Foco | Status |
 |---|---|---|
 | **1. Portal de solicitações** | Formulários e fluxos para criação, revisão e entrega de documentos, gerando tarefas no Planner. | Em uso |
-| **2. Régua de validação por lote** | Validação periódica dos documentos pelos gestores, por cards interativos no Teams. | Em construção (testes com áreas-piloto) |
+| **2. Régua de validação por lote** | Validação periódica dos documentos pelos gestores, por cards interativos no Teams. | Em produção (piloto validado; implantação gradual por área) |
 
 > **Ferramentas:** Power Automate, Microsoft Forms, Microsoft Planner, Microsoft Teams (Adaptive Cards), SharePoint Lists, Excel Online + Office Scripts.
 
@@ -82,7 +82,7 @@ No modelo anterior:
 
 - a cobrança era **manual e pontual**, por e-mail e mensagens;
 - não havia **alerta preventivo**: muitas revisões só eram pedidas depois do vencimento;
-- as respostas dos gestores preciavam ser acompanhadas e salvas manualmente na pasta de evidências de aprovação;
+- as respostas dos gestores precisavam ser acompanhadas e salvas manualmente na pasta de evidências de aprovação;
 - documentos de processos descontinuados continuavam na lista, e processos alterados na prática corriam o risco de não estarem atualizados no papel.
 
 O objetivo é passar de um modelo **reativo** (cobrança) para um modelo **proativo e automatizado**, alinhado às boas práticas de controle de informação documentada (ISO 9001, item 7.5.3) e de análise crítica.
@@ -94,7 +94,7 @@ O objetivo é passar de um modelo **reativo** (cobrança) para um modelo **proat
 flowchart LR
     LM[(Lista Mestra<br/>Excel oficial)] -->|GOV-00<br/>sincroniza| GD[(Governança de<br/>Documentos<br/>SharePoint List)]
     SDD[(Biblioteca de<br/>documentos)] -->|GOV-01<br/>diagnóstico| GD
-    GD --> R{GOV-02<br/>Régua semanal}
+    GD --> R{GOV-02<br/>Régua diária}
     AG[(Áreas de<br/>Governança)] --> R
     R -->|card por área| T[Teams<br/>Adaptive Card]
     T -->|resposta| G3{GOV-03<br/>Respostas}
@@ -119,10 +119,12 @@ flowchart LR
 
 | Fluxo | Gatilho | O que faz |
 |---|---|---|
-| **GOV-00 Sincronização** | Agendado (semanal) | Copia datas, status e revisão da Lista Mestra para a lista de governança e inclui códigos novos. |
-| **GOV-01 Diagnóstico** | Manual / agendado | Localiza o arquivo de cada documento pelo código, grava caminho e link, liga o documento à sua área e aponta desvios de padrão (código fora do padrão, arquivo não encontrado, fora da pasta padrão). |
-| **GOV-02 Régua semanal** | Agendado (semanal) | Para cada área com aprovador, decide se abre campanha, envia o card no Teams, controla os lembretes e escala para o Planner quando não há resposta. |
-| **GOV-03 Respostas do gestor** | Resposta ao card | Valida o card, aplica as decisões na Lista Mestra (via Office Script) e na lista de governança, grava o log, trata cancelamentos, cria a tarefa de envio do editável para cada pedido de atualização (sem duplicar) com aviso no canal da Qualidade, fecha a campanha e envia o comprovante. |
+| **GOV-00 Sincronização** | Agendado (semanal, fim de semana) | Copia datas, status e revisão da Lista Mestra para a lista de governança e inclui códigos novos. |
+| **GOV-01 Diagnóstico** | Agendado (semanal, fim de semana) | Localiza o arquivo de cada documento pelo código, grava caminho e link, liga o documento à sua área e aponta desvios de padrão (código fora do padrão, arquivo não encontrado, fora da pasta padrão). |
+| **GOV-02 Régua diária** | Agendado (dias úteis, pela manhã) | Para cada área com aprovador, decide se abre campanha, envia o card no Teams, controla os lembretes e escala para o Planner quando não há resposta. |
+| **GOV-03 Respostas do gestor** | Resposta ao card (uma por vez) | Valida o card, aplica as decisões na Lista Mestra (via Office Script) e na lista de governança, grava o log, trata cancelamentos, cria a tarefa de envio do editável para cada pedido de atualização (sem duplicar) com aviso no canal da Qualidade, fecha a campanha e envia o comprovante. |
+
+**Agendamento.** O GOV-00 e o GOV-01 percorrem todos os documentos da Lista Mestra e são os fluxos que mais consomem ações da plataforma. Por isso rodam no fim de semana, em dias separados: não disputam capacidade com o uso do dia a dia e não somam o consumo num mesmo dia. O GOV-02 roda nos dias úteis, e o GOV-03 é acionado a cada resposta.
 
 ### Regras de negócio
 
@@ -133,7 +135,7 @@ flowchart LR
 | Campanha | Documentos | Regra de abertura |
 |---|---|---|
 | **Normativos (NOR)** | Políticas e procedimentos | Abre assim que algum documento da área chega a 60 dias do vencimento. |
-| **Operacionais (OPE)** | Demais tipos | Abre quando não há normativos na janela e já se passaram 6 meses desde a última campanha NOR da área. |
+| **Operacionais (OPE)** | Demais tipos | Abre quando não há normativos na janela e já se passaram 3 meses desde a última campanha NOR da área. |
 
 Cada documento continua sendo validado uma vez por ano, mas o gestor recebe dois lotes menores, e os normativos têm prioridade. Ao confirmar todos os documentos de uma vez, a área passa a ter um ciclo anual único.
 
@@ -155,6 +157,8 @@ Cada documento continua sendo validado uma vez por ano, mas o gestor recebe dois
 - Enquanto a campanha está aberta, vale a **última resposta** de cada documento.
 - O cancelamento é **definitivo** pelo fluxo; reversões ficam com a Qualidade.
 - Pedidos de atualização repetidos não geram tarefas duplicadas.
+- Respostas duplicadas do mesmo card (por exemplo, clique duplo) em até 2 minutos são ignoradas.
+- As respostas são processadas uma por vez, para que a última parte de uma campanha enxergue as decisões das anteriores e encerre a campanha.
 - Todo envio gera um **Comprovante de Validação Documental** no chat do gestor.
 
 ### Resultado esperado
@@ -177,16 +181,22 @@ Cada documento continua sendo validado uma vez por ano, mas o gestor recebe dois
 - **Lista Mestra com várias linhas por código** (versões em outros idiomas): a ação padrão do Excel só altera a primeira linha encontrada, por isso a gravação é feita por um [Office Script](scripts/GOV_AtualizaListaMestra.ts) que atualiza todas.
 - **Gatilho de resposta a Adaptive Card** só funciona no editor clássico do Power Automate e, depois de alterado, exige desligar e religar o fluxo para registrar a inscrição.
 - **Atualizar o card no chat de outra pessoa** retorna `403 AclCheckFailed`, porque a conta do fluxo não participa da conversa entre o gestor e o bot. O comprovante passou a ser enviado como um novo card.
-- **Respostas simultâneas** (várias partes enviadas em sequência) fazem execuções paralelas lerem dados desatualizados. O gatilho de respostas passou a processar uma resposta por vez (controle de concorrência = 1).
+- **Respostas simultâneas** (várias partes enviadas em sequência) fazem execuções paralelas lerem dados desatualizados. O gatilho de respostas processa uma resposta por vez (controle de concorrência = 1). Na produção, a concorrência chegou a ser desligada durante um diagnóstico, e duas partes respondidas no mesmo minuto não encerraram a campanha: cada execução contou a outra como pendente.
+- **Coproprietário em fluxo com gatilho de card.** Com um grupo do Microsoft 365 como coproprietário, cada resposta ao card passou a disparar duas execuções idênticas (mesmo ID de requisição). Isso gerou comprovantes e tarefas em dobro. O problema não aparecia nos testes porque o fluxo ainda não estava compartilhado. A solução foi manter o fluxo de respostas sem coproprietário. Os fluxos agendados continuam compartilhados com a equipe.
+- **Trava contra resposta duplicada.** A data da decisão passou a ser gravada com data e hora (`utcNow()`). Se os documentos do card já receberam decisão nos últimos 2 minutos, a execução é encerrada sem gravar nada.
+- **Planilha protegida.** Com a proteção de planilha ativa na Lista Mestra, o Office Script falha com `Forbidden` ao gravar (`setValue`). O controle de quem edita passou a ser feito pela permissão do arquivo no SharePoint.
+- **Reenvio de execuções.** O *Resubmit* só funciona para execuções disparadas pela própria conta. Uma execução iniciada pela resposta de um gestor só é refeita com um novo clique dele no card.
+- **Limite de ações da plataforma.** Contas com licença do Microsoft 365 têm um limite diário de ações, hoje aplicado por fluxo (regra de transição). A Microsoft prevê aplicar o limite por usuário a partir de abril de 2027, somando todos os fluxos da conta. O consumo é acompanhado pelo Analytics de cada fluxo.
 - **Gatilho "quando um item é criado" do SharePoint.** O pedido de editável começou como um fluxo separado, disparado por cada novo registro de "Atualização" no log. Nos testes, o gatilho só processava os itens quando o fluxo era salvo ou religado. A lógica foi incorporada ao fluxo de respostas: a tarefa nasce no mesmo instante da decisão do gestor, sem depender de gatilho intermediário.
 - **Valores de colunas de escolha.** O fluxo compara textos exatos: uma opção cadastrada como "Normativo" não é igual a "Normativos". As opções da lista foram alinhadas aos valores usados pelo fluxo.
 - **Data e hora para auditoria.** A coluna do log passou a guardar data **e hora** (`utcNow()`), e a mensagem ao canal converte o horário para Brasília com `convertFromUtc`.
 
 ## Próximos passos
 
-- Concluir os testes com áreas-piloto e migrar para a Lista Mestra oficial.
+- Ampliar a régua gradualmente para as demais áreas, cadastrando aprovadores confirmados.
+- Migrar os fluxos para uma conta de serviço da área, para que não dependam de uma pessoa e para que o GOV-03 fique disponível para toda a equipe. Inclui mover o Office Script para uma biblioteca do SharePoint e testar uma forma de compartilhar o fluxo de respostas sem duplicar o gatilho.
+- Acompanhar o consumo de ações dos fluxos e, antes da mudança de regras prevista para abril de 2027, decidir entre otimizar o GOV-00 e o GOV-01 (processar só o que mudou) ou adotar uma licença com limite maior para a conta dos fluxos.
 - Card de confirmação para cancelamentos sem justificativa.
 - Lembretes contendo apenas os documentos ainda pendentes.
 - Preenchimento automático dos aprovadores a partir da base de RH.
 - Vigência diferenciada por tipo de documento.
-- Migrar os fluxos para uma conta de serviço.
